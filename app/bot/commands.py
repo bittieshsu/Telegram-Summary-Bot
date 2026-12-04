@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from croniter import CroniterBadCronError, croniter
 from telegram import Update
-from telegram.constants import ChatType
+from telegram.constants import ChatMemberStatus, ChatType
+from telegram.error import TelegramError
 from telegram.ext import ContextTypes, ConversationHandler
 
 from app.bot.command_menu import sync_group_owner_command_menu
@@ -45,6 +46,7 @@ class CommandMixin:
             "/set_reasoning <default|none|minimal|low|medium|high|xhigh|max> - 設定 reasoning（未帶值可依提示輸入）\n"
             "/set_style <normal|funny|roast> - 設定摘要風格（未帶值可依提示輸入）\n"
             "/set_auto <on|off> - 開關自動摘要（未帶值可依提示輸入）\n"
+            "/set_channel <@channel|chat_id|off> - 摘要改發到指定 channel（未帶值可依提示輸入）\n"
             "/cancel - 取消進行中的設定\n"
             "/user_summary_history - 查看一般用戶私訊摘要紀錄\n"
             "/authorize_group - 授權舊版既有群組（請在群組內執行）\n"
@@ -95,6 +97,7 @@ class CommandMixin:
             f"model: {settings.model}\n"
             f"reasoning_effort: {settings.reasoning_effort}\n"
             f"response_style: {settings.response_style}\n"
+            f"summary_channel: {settings.summary_channel or 'off'}\n"
             f"min_messages_to_summary: {self.settings.min_messages_to_summary}\n"
             f"max_summary_gap_hours: {self.settings.max_summary_gap_hours}\n"
             f"message_retention_days: {self.settings.message_retention_days}\n"
@@ -121,6 +124,9 @@ class CommandMixin:
 
     async def set_style(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return await self._begin_setting(update, context, "style")
+
+    async def set_channel(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        return await self._begin_setting(update, context, "channel")
 
     async def _begin_setting(
         self,
@@ -190,6 +196,8 @@ class CommandMixin:
             return False
 
         value = raw_value.strip()
+        if setting == "channel":
+            return await self._apply_channel_setting(chat.id, message, value)
         try:
             if setting == "schedule":
                 settings = await self.db.get_chat_settings(chat.id)
@@ -244,6 +252,37 @@ class CommandMixin:
             return False
         return True
 
+    async def _apply_channel_setting(self, chat_id: int, message, value: str) -> bool:
+        if not value:
+            await message.reply_text(self._setting_prompt("channel"))
+            return False
+        if value.lower() == "off":
+            await self.db.update_chat_settings(chat_id, summary_channel="")
+            await message.reply_text("已關閉 channel 發佈，摘要會發到群組。")
+            return True
+
+        bot = self.application.bot
+        target = int(value) if value.lstrip("-").isdigit() else value
+        try:
+            channel = await bot.get_chat(target)
+            member = await bot.get_chat_member(channel.id, bot.id)
+        except TelegramError as exc:
+            await message.reply_text(f"找不到 channel 或無法存取：{exc}")
+            return False
+        if channel.type != ChatType.CHANNEL:
+            await message.reply_text("這不是 channel，請輸入 @channel_username 或 -100 開頭的 chat_id。")
+            return False
+        # Bot 必須是可發文的 channel 管理員，否則排程摘要會靜默失敗。
+        if member.status != ChatMemberStatus.ADMINISTRATOR or not getattr(
+            member, "can_post_messages", False
+        ):
+            await message.reply_text("請先將機器人設為該 channel 的管理員，並開啟發佈訊息權限。")
+            return False
+
+        await self.db.update_chat_settings(chat_id, summary_channel=str(channel.id))
+        await message.reply_text(f"之後的摘要會發到 channel「{channel.title}」（{channel.id}）。")
+        return True
+
     @staticmethod
     def _setting_prompt(setting: str) -> str:
         prompts = {
@@ -253,6 +292,7 @@ class CommandMixin:
             "reasoning": "用法：/set_reasoning <default|none|minimal|low|medium|high|xhigh|max>",
             "style": "用法：/set_style <normal|funny|roast>",
             "auto": "用法：/set_auto <on|off>",
+            "channel": "用法：/set_channel <@channel|chat_id|off>",
         }
         return prompts[setting]
 
@@ -265,5 +305,6 @@ class CommandMixin:
             "reasoning": "請輸入 reasoning 程度。",
             "style": "請輸入摘要風格。",
             "auto": "請輸入自動摘要：on 或 off。",
+            "channel": "請輸入 channel 的 @username 或 chat_id，輸入 off 改回發到群組。",
         }
         return prompts[setting]

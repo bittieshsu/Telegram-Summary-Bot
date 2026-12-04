@@ -34,6 +34,8 @@ class ChatSettings:
     reasoning_effort: str
     response_style: str
     next_run_at_utc: str
+    # 空字串代表摘要發到群組本身。
+    summary_channel: str = ""
 
 
 @dataclass(slots=True)
@@ -85,6 +87,7 @@ class Database:
               api_style TEXT NOT NULL DEFAULT 'responses',
               reasoning_effort TEXT NOT NULL DEFAULT 'default',
               response_style TEXT NOT NULL DEFAULT 'normal',
+              summary_channel TEXT NOT NULL DEFAULT '',
               next_run_at_utc TEXT NOT NULL,
               updated_at_utc TEXT NOT NULL
             );
@@ -173,6 +176,11 @@ class Database:
             await self.conn.execute(
                 "ALTER TABLE chat_settings "
                 "ADD COLUMN response_style TEXT NOT NULL DEFAULT 'normal'"
+            )
+        if "summary_channel" not in columns:
+            await self.conn.execute(
+                "ALTER TABLE chat_settings "
+                "ADD COLUMN summary_channel TEXT NOT NULL DEFAULT ''"
             )
         await self.conn.execute(
             "UPDATE chat_settings SET api_style = 'responses' WHERE api_style <> 'responses'"
@@ -318,6 +326,7 @@ class Database:
         model: str | None = None,
         reasoning_effort: str | None = None,
         response_style: str | None = None,
+        summary_channel: str | None = None,
         recompute_next_run: bool = False,
     ) -> ChatSettings:
         settings = await self.get_chat_settings(chat_id)
@@ -332,6 +341,9 @@ class Database:
         new_response_style = (
             response_style if response_style is not None else settings.response_style
         )
+        new_summary_channel = (
+            summary_channel if summary_channel is not None else settings.summary_channel
+        )
         new_next_run = settings.next_run_at_utc
 
         if recompute_next_run:
@@ -342,7 +354,8 @@ class Database:
             """
             UPDATE chat_settings
             SET timezone = ?, cron_expr = ?, auto_enabled = ?, model = ?,
-                reasoning_effort = ?, response_style = ?, next_run_at_utc = ?, updated_at_utc = ?
+                reasoning_effort = ?, response_style = ?, summary_channel = ?,
+                next_run_at_utc = ?, updated_at_utc = ?
             WHERE chat_id = ?
             """,
             (
@@ -352,6 +365,7 @@ class Database:
                 new_model,
                 new_reasoning_effort,
                 new_response_style,
+                new_summary_channel,
                 new_next_run,
                 to_iso(utc_now()),
                 chat_id,
@@ -695,4 +709,5 @@ class Database:
             reasoning_effort=row["reasoning_effort"],
             response_style=row["response_style"],
             next_run_at_utc=row["next_run_at_utc"],
+            summary_channel=row["summary_channel"],
         )

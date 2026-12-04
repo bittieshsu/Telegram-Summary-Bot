@@ -56,6 +56,8 @@ class SummaryMixin:
             return
         if not posted:
             await message.reply_text("這段期間沒有可摘要的文字訊息。")
+        elif (await self.db.get_chat_settings(chat.id)).summary_channel:
+            await message.reply_text("摘要已發到設定的 channel。")
 
     async def _run_custom_summary(self, chat_id: int, message: Message, raw_args: str) -> None:
         settings = await self.db.get_chat_settings(chat_id)
@@ -98,6 +100,8 @@ class SummaryMixin:
             await message.reply_text("產生摘要失敗，請稍後再試。")
             return
 
+        if posted and settings.summary_channel:
+            await message.reply_text("摘要已發到設定的 channel。")
         if not posted:
             if query.topic:
                 await message.reply_text(f"在這個範圍內找不到與「{query.topic}」相關的訊息。")
@@ -464,15 +468,18 @@ class SummaryMixin:
         if not full_text:
             return False
 
+        target_chat_id = int(settings.summary_channel) if settings.summary_channel else chat_id
         try:
             await self.application.bot.send_message(
-                chat_id=chat_id,
+                chat_id=target_chat_id,
                 text=full_text,
                 parse_mode="HTML",
                 link_preview_options=self._disabled_link_preview(),
             )
         except Exception as exc:  # noqa: BLE001
-            logger.exception("Send message failed for chat %s: %s", chat_id, exc)
+            logger.exception("Send message failed for chat %s: %s", target_chat_id, exc)
+            if target_chat_id != chat_id:
+                await self._notify_owner(f"摘要無法發到 channel {target_chat_id}，請檢查機器人權限：{exc}")
             return False
 
         if advance_cursor:

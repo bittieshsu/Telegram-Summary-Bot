@@ -71,6 +71,7 @@ def build_application(settings: Settings) -> Application:
             CommandHandler("set_reasoning", bot.set_reasoning),
             CommandHandler("set_style", bot.set_style),
             CommandHandler("set_auto", bot.set_auto),
+            CommandHandler("set_channel", bot.set_channel),
         ],
         states={
             bot.SETTING_VALUE: [

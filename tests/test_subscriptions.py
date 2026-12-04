@@ -279,6 +279,63 @@ class SubscriptionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.bot.summarizer.calls), 1)
         self.assertEqual([message.chat_id for message in self.telegram_bot.sent], [GROUP_ID])
 
+    async def test_set_channel_routes_summary_to_channel(self) -> None:
+        channel_id = -1009999999999
+        self.telegram_bot.id = 42
+        self.telegram_bot.channels = {
+            "@news": SimpleNamespace(id=channel_id, type=ChatType.CHANNEL, title="新聞頻道"),
+        }
+        self.telegram_bot.members[(channel_id, 42)] = SimpleNamespace(
+            status="administrator", can_post_messages=True
+        )
+        original_get_chat = self.telegram_bot.get_chat
+
+        async def get_chat(chat_id):
+            return self.telegram_bot.channels.get(chat_id) or await original_get_chat(chat_id)
+
+        self.telegram_bot.get_chat = get_chat
+        message = FakeMessage()
+        update = SimpleNamespace(
+            effective_user=SimpleNamespace(id=OWNER_ID),
+            effective_message=message,
+            effective_chat=SimpleNamespace(id=GROUP_ID, type=ChatType.SUPERGROUP),
+        )
+
+        await self.bot.set_channel(update, SimpleNamespace(args=["@news"], chat_data={}))
+        self.assertEqual(
+            (await self.bot.db.get_chat_settings(GROUP_ID)).summary_channel, str(channel_id)
+        )
+
+        await self._save_message()
+        self.bot.summarizer = RecordingSummarizer()
+        self.assertTrue(await self.bot.generate_and_post_summary(GROUP_ID, triggered_by="auto"))
+        self.assertEqual([m.chat_id for m in self.telegram_bot.sent], [channel_id])
+
+        await self.bot.set_channel(update, SimpleNamespace(args=["off"], chat_data={}))
+        self.assertEqual((await self.bot.db.get_chat_settings(GROUP_ID)).summary_channel, "")
+
+    async def test_set_channel_rejects_when_bot_cannot_post(self) -> None:
+        channel_id = -1009999999999
+        self.telegram_bot.id = 42
+        self.telegram_bot.get_chat = lambda chat_id: _async(
+            SimpleNamespace(id=channel_id, type=ChatType.CHANNEL, title="新聞頻道")
+        )
+        message = FakeMessage()
+        update = SimpleNamespace(
+            effective_user=SimpleNamespace(id=OWNER_ID),
+            effective_message=message,
+            effective_chat=SimpleNamespace(id=GROUP_ID, type=ChatType.SUPERGROUP),
+        )
+
+        await self.bot.set_channel(update, SimpleNamespace(args=["@news"], chat_data={}))
+
+        self.assertEqual((await self.bot.db.get_chat_settings(GROUP_ID)).summary_channel, "")
+        self.assertIn("管理員", message.replies[0].text)
+
+
+async def _async(value):
+    return value
+
 
 if __name__ == "__main__":
     unittest.main()

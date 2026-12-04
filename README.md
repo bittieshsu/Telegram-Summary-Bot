@@ -127,6 +127,7 @@ owner 加入的群組會自動授權。非 owner 加入時，Bot 會通知 owner
 | `/set_reasoning <level>` | 設定 reasoning 程度；省略值時依提示輸入 |
 | `/set_style <normal\|funny\|roast>` | 設定摘要風格；省略值時依提示輸入 |
 | `/set_auto <on\|off>` | 開啟或關閉自動摘要；省略值時依提示輸入 |
+| `/set_channel <@channel\|chat_id\|off>` | 排程與 `/summary` 摘要改發到指定 channel；`off` 改回發到群組。Bot 須為該 channel 可發文的管理員 |
 | `/cancel` | 取消進行中的設定問答 |
 
 owner 可在私訊使用 `/summary <條件>`，不限額；也可用 `/user_summary_history` 查看最近 20 筆一般使用者摘要請求。

@@ -41,6 +41,7 @@ GROUP_OWNER_COMMANDS = (
     BotCommand("set_reasoning", "設定 reasoning 程度"),
     BotCommand("set_style", "設定摘要風格"),
     BotCommand("set_auto", "開關自動摘要"),
+    BotCommand("set_channel", "設定摘要發佈 channel"),
     BotCommand("cancel", "取消進行中的設定"),
 )
 
